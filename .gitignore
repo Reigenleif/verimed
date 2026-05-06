@@ -1,9 +1,12 @@
-.venv/
-__pycache__/
-*.py[cod]
-*.db
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
+# Python projects (assumed to be nested)
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+**/*.db
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+
+# BLObs
 data/storage/
 models/
