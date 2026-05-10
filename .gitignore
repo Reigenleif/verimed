@@ -19,3 +19,6 @@ models/
 .env.prod
 **/.env.dev
 .env.dev
+
+# Others
+.vscode
