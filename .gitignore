@@ -11,3 +11,11 @@
 # BLObs
 data/storage/
 models/
+
+# env files
+**/.env
+.env
+**/.env.prod
+.env.prod
+**/.env.dev
+.env.dev
