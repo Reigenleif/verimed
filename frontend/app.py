@@ -1,85 +1,61 @@
 from __future__ import annotations
 
-import os
-
-import requests
 import streamlit as st
 
+from verimed_fe.api_client import VeriMedClient
+from verimed_fe.extractors import extract_text
+from verimed_fe.ui_catalog import page_for, page_titles
+from verimed_fe.ui_rendering import (
+    inject_styles,
+    render_comparison,
+    render_execution,
+    render_explainability,
+    render_header,
+    render_health,
+    render_result,
+)
 
-API_BASE = os.getenv("VERIMED_API_BASE", "http://localhost:8000")
 
-
-def analyze_uploaded_file(uploaded_file) -> dict:
-    response = requests.post(
-        f"{API_BASE}/api/documents/analyze",
-        files={"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type or "application/octet-stream")},
-        timeout=120,
-    )
-    response.raise_for_status()
-    return response.json()
+def _payload(page, action, primary, secondary, notes, advanced):
+    payload = {"content": primary, "reference": secondary or None, "image_notes": notes or None, "developer_mode": advanced}
+    if page.feature == "multimodal-checker":
+        payload["image_notes"] = notes or secondary or None
+    return payload
 
 
 def main() -> None:
     st.set_page_config(page_title="VeriMed", page_icon="🩺", layout="wide")
-    st.title("VeriMed")
-    st.caption("Medical document verification, question answering, search, and history.")
+    inject_styles()
+    client = VeriMedClient()
     try:
-        health = requests.get(f"{API_BASE}/health", timeout=10).json()
-        st.sidebar.success(f"API: {health.get('status', 'unknown')} | Provider: {health.get('model_provider', 'n/a')}")
-    except requests.RequestException:
+        render_health(client.health())
+    except Exception:
         st.sidebar.error("API is unreachable. Start FastAPI before using the UI.")
-
-    page = st.sidebar.radio("Navigate", ["Document Testing", "Medical QA", "Claim Search", "History"])
-
-    if page == "Document Testing":
-        st.subheader("Document verification")
-        uploaded_file = st.file_uploader("Upload a PDF, DOCX, or TXT document", type=["pdf", "docx", "txt"])
-        if uploaded_file and st.button("Analyze document"):
-            with st.spinner("Analyzing document..."):
-                result = analyze_uploaded_file(uploaded_file)
-            st.metric("Confidence score", f"{result['confidence_score']:.2f}")
-            st.write(result["summary"])
-            if result["risk_notes"]:
-                st.warning("\n".join(result["risk_notes"]))
-            st.json(result["claims"])
-            if result["sources"]:
-                st.write("Sources")
-                st.write(result["sources"])
-
-    elif page == "Medical QA":
-        st.subheader("Medical question answering")
-        question = st.text_area("Ask a medical question")
-        if st.button("Answer question") and question.strip():
-            response = requests.post(f"{API_BASE}/api/qa", json={"question": question}, timeout=60)
-            response.raise_for_status()
-            data = response.json()
-            st.metric("Confidence", f"{data['confidence']:.2f}")
-            st.write(data["answer"])
-            st.write(data["sources"])
-
-    elif page == "Claim Search":
-        st.subheader("Medical claim search")
-        claim = st.text_input("Enter a claim")
-        if st.button("Search evidence") and claim.strip():
-            response = requests.post(f"{API_BASE}/api/search", json={"claim": claim, "limit": 5}, timeout=60)
-            response.raise_for_status()
-            data = response.json()
-            for item in data["results"]:
-                with st.expander(f"{item['title']} ({item['stance']}, {item['score']:.2f})"):
-                    st.write(item["snippet"])
-                    st.write(item["source"])
-                    if item.get("citation_url"):
-                        st.write(item["citation_url"])
-
-    else:
-        st.subheader("Analysis history")
-        response = requests.get(f"{API_BASE}/api/history", timeout=30)
-        response.raise_for_status()
-        data = response.json()
-        for item in data["items"]:
-            with st.expander(f"{item['document_name']} - {item['confidence_score']:.2f}"):
-                st.write(item["summary"])
-                st.write(item["created_at"])
+    advanced = st.sidebar.toggle("Advanced mode", value=False)
+    page = page_for(st.sidebar.radio("Navigate", page_titles()))
+    st.title("VeriMed")
+    st.caption("Feature-oriented medical trust evaluation and generation.")
+    render_header(page.title, page.helper, "Advanced mode" if advanced else "Simple mode")
+    action = st.selectbox("Action", page.actions)
+    uploaded_file = st.file_uploader("Upload a supporting file", type=list(page.accepts_upload)) if page.accepts_upload else None
+    uploaded_text = extract_text(uploaded_file.name, uploaded_file.getvalue()) if uploaded_file else ""
+    primary = st.text_area(page.primary_label, value=uploaded_text, height=180)
+    secondary = st.text_area(page.secondary_label, height=120) if page.secondary_label else ""
+    notes = st.text_area("Image notes", height=120) if page.needs_image_notes else ""
+    run = st.button("Run agentic check", use_container_width=True)
+    if run:
+        with st.spinner("Running agents and fetching evidence..."):
+            result = client.run(page.feature, action, _payload(page, action, primary, secondary, notes, advanced))
+            comparison = client.run("generate", page.generator_action, _payload(page, page.generator_action or action, primary, secondary, notes, advanced)) if page.generator_action and page.feature != "generate" else None
+        tabs = st.tabs(["Execution", "Results", "Explainability", "Comparison"])
+        with tabs[0]:
+            render_execution(result, advanced)
+        with tabs[1]:
+            render_result(result)
+        with tabs[2]:
+            render_explainability(result, advanced)
+        with tabs[3]:
+            render_comparison(result if page.feature != "generate" else None, comparison)
 
 
 if __name__ == "__main__":

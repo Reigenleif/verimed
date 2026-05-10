@@ -10,7 +10,13 @@ requires-python = ">=3.11"
 dependencies = [
   "streamlit>=1.37.0",
   "requests>=2.32.0",
+  "pypdf>=4.3.0",
+  "python-docx>=1.1.2",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["verimed_fe*"]
