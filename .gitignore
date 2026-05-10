@@ -9,7 +9,7 @@
 **/**.egg-info/
 
 # BLObs
-data/storage/
+data/
 models/
 
 # env files
